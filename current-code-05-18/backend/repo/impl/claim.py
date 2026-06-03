@@ -113,7 +113,7 @@ class SQLClaimRepo:
         claims = [claim_from_row(r, account_name_map=name_map) for r in rows]
 
         latest_map = {
-            row.claim_id: submission_summary_from_row(row, account_name_map=name_map)
+            row.claim_id: submission_summary_from_row(row, account_name_map=name_map, session=self._s)
             for row in latest_rows
         }
 

@@ -101,7 +101,7 @@ def route_list(
     payment_status: str | None = Query(default=None),
     query: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=1000),
     db: Session = Depends(get_db),
     _user=Depends(get_current_user),
 ):

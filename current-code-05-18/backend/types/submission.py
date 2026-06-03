@@ -24,6 +24,9 @@ class SubmissionSummary(BaseModel):
     created_by: str | None = Field(default=None, description="操作人 account_id")
     created_by_name: str | None = Field(default=None, description="操作人显示姓名")
     line_count: int = Field(description="本次提交的明细条数")
+    total_amount: float | None = Field(
+        default=None, description="本次提交的申报总金额（各明细 sub_amt 之和）"
+    )
     overall_score: float | None = Field(
         default=None, description="本次提交的综合风险分数"
     )

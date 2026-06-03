@@ -101,6 +101,7 @@ export interface LatestSubmission {
   created_by: string
   created_by_name: string
   line_count: number
+  total_amount: number | null
   overall_score: number
   overall_level: string
   summary: string

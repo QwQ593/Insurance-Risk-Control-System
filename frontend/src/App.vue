@@ -62,7 +62,7 @@ const handleRoleChange = (role: Role) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#F8FAFC] flex flex-col font-sans">
+  <div class="h-screen bg-[#F8FAFC] flex flex-col font-sans overflow-hidden">
     <RouterView v-if="isAuthPage" />
     
     <template v-else>

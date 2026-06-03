@@ -131,7 +131,19 @@ def claim_line_from_row(row: m.ClaimLineModel) -> ClaimLine:
 def submission_summary_from_row(
     row: m.SubmissionModel,
     account_name_map: dict[str, str] | None = None,
+    session=None,
 ) -> SubmissionSummary:
+    # 计算该提交版本的申报总金额
+    total_amount = None
+    if session is not None:
+        from sqlalchemy import func as sa_func, select as sa_select
+        result = session.execute(
+            sa_select(sa_func.sum(m.ClaimLineModel.sub_amt)).where(
+                m.ClaimLineModel.submission_id == row.id
+            )
+        ).scalar()
+        total_amount = float(result) if result else None
+
     return SubmissionSummary(
         submission_id=row.id,
         submission_no=row.submission_no,
@@ -143,6 +155,7 @@ def submission_summary_from_row(
             else None
         ),
         line_count=row.line_count,
+        total_amount=total_amount,
         overall_score=row.overall_score,
         overall_level=cast(RiskLevel, row.overall_level) if row.overall_level else None,
         summary=row.summary,

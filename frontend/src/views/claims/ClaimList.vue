@@ -16,7 +16,7 @@ const loadClaims = async () => {
   try {
     const response = await getClaims({
       page: currentPage.value,
-      page_size: 10
+      page_size: 1000
     })
     if (response.code === 0) {
       claims.value = response.data.items
@@ -58,7 +58,7 @@ const statusColors: Record<string, string> = {
 }
 
 const getTotalAmount = (claim: ClaimListItem): number => {
-  return claim.latest_submission.line_count * 1000
+  return claim.latest_submission.total_amount ?? 0
 }
 </script>
 
