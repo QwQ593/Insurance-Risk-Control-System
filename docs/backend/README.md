@@ -1,0 +1,40 @@
+# 后端架构总览
+
+> 基于 `docs/agent_guide/develop_guide.md` 的六层护盾架构。
+
+## 层级结构
+
+| 层 | 目录 | 职责 | 依赖方向 |
+|----|------|------|----------|
+| **Types** | `backend/types/` | Pydantic Schema、枚举，数据的"绝对真理" | 无（根） |
+| **Config** | `backend/config/` | 环境变量、常量、开关 | → Types |
+| **Repo** | `backend/repo/` | 数据持久化接口（Protocol），禁止泄漏 SQL | → Types, Config |
+| **Service** | `backend/service/` | 纯业务逻辑，与 HTTP/DB 解耦 | → Types, Config, Repo |
+| **Runtime** | `backend/runtime/` | FastAPI 路由、请求/响应适配 | → 所有下层 |
+| **UI** | （本项目不涉及） | 前端 | - |
+
+依赖方向：**只能向前，不能向后**。
+
+## 数据域文档索引
+
+按数据域组织，每篇覆盖该域的 Types → Repo → Service → 关键不变量：
+
+| 文档 | 对应数据域 | 现有代码成熟度 |
+|------|-----------|--------------|
+| [account.md](./account.md) | 账户、认证、角色管理 | 🆕 全部新建 |
+| [claim.md](./claim.md) | 案件、提交版本、费用明细 | 📝 需要修改 |
+| [review.md](./review.md) | 审核批次、明细裁决 | ✅ 基本就绪 |
+| [risk.md](./risk.md) | 风险结果、算法接入 | ✅ 基本就绪 |
+| [payment.md](./payment.md) | 模拟支付 | ✅ 基本就绪 |
+| [dashboard.md](./dashboard.md) | 统计与看板 | ✅ 基本就绪 |
+
+## 实现顺序建议
+
+1. **account**（新建）→ 所有其他域都依赖认证
+2. **claim**（修改）→ 核心业务链路，需要补 `created_by`、移除 `operator_id`
+3. **review** → 依赖 claim，需要 `reviewer_id` 从 session 获取
+4. **payment + risk + dashboard** → 并行推进
+
+## 与 `interface/` 的关系
+
+`docs/project/interface/` 定义了 API 契约（JSON 请求/响应示例）。每篇 backend 文档末尾的"差异清单"会明确指出：当前代码与 interface 契约的差距在哪里、需要改什么。

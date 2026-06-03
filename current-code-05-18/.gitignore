@@ -1,0 +1,22 @@
+# Agent Files
+skills/
+draft.md
+
+# Requirments
+node_modules/
+package-lock.json
+.python-version
+uv.lock
+
+# Docx Files
+*.docx
+*.svg
+
+# Dataset Files
+analyse_data/
+
+# Python temp files
+__pycache__/
+
+# app data
+app_data/

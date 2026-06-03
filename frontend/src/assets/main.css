@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@theme {
+  /* 定义一种更高级的品牌蓝 */
+  --color-brand: #0066FF;
+  --color-surface: #FFFFFF;
+  --color-background: #F8FAFC;
+}
+
+:root {
+  background-color: var(--color-background);
+  /* 优化系统字体 */
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* 增加丝滑的过渡效果 */
+* {
+  transition: all 0.2s ease-in-out;
+}
