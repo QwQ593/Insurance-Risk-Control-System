@@ -58,7 +58,7 @@ def get_dashboard_summary(
     return DashboardSummary(
         total_claims=total,
         pending_review_claims=pending_review,
-        pending_resubmission_claims=dashboard_repo.count_pending_resubmission(),
+        terminated_claims=terminated,
         high_risk_claims=dashboard_repo.count_high_risk_submissions(),
         first_reject_rate=terminated / total if total > 0 else 0.0,
         approval_rate=completed / total if total > 0 else 0.0,

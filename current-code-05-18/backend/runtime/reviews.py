@@ -54,7 +54,9 @@ class SubmitReviewBody(BaseModel):
 @router.get("/api/reviews/pending")
 def route_pending(
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=1000),
+    overall_level: str | None = Query(default=None),
+    query: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _user=Depends(get_current_user),
 ):
@@ -62,6 +64,8 @@ def route_pending(
         claim_repo=SQLClaimRepo(db),
         page=page,
         page_size=page_size,
+        overall_level=overall_level,
+        query=query,
     )
     return ok(
         {

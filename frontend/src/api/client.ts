@@ -352,6 +352,36 @@ export async function createClaim(data: CreateClaimRequest): Promise<ApiResponse
   })
 }
 
+export interface BatchImportResult {
+  success: number
+  failed: number
+  errors: string[]
+}
+
+export async function batchImportClaims(file: File): Promise<ApiResponse<BatchImportResult>> {
+  const user = JSON.parse(localStorage.getItem('user') || 'null')
+  const formData = new FormData()
+  formData.append('file', file)
+
+  const response = await fetch(`${BASE_URL}/claims/batch-import`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: user?.token ? { Authorization: `Bearer ${user.token}` } : {},
+    body: formData,
+  })
+
+  if (response.status === 401) {
+    localStorage.removeItem('user')
+    throw new Error('Unauthorized')
+  }
+
+  const data = await response.json()
+  if (data.code !== 0) {
+    throw new Error(data.message || 'Request failed')
+  }
+  return data
+}
+
 export interface ResubmitClaimRequest {
   resubmission_reason?: string
   lines: {
@@ -405,6 +435,8 @@ export async function resubmitClaim(claimId: string, data: ResubmitClaimRequest)
 export async function getPendingReviews(params?: {
   page?: number
   page_size?: number
+  overall_level?: string
+  query?: string
 }): Promise<ApiResponse<PageResponse<ClaimListItem>>> {
   if (USE_MOCK_API) {
     return mockApi.getPendingReviews(params)
@@ -573,7 +605,7 @@ export async function resetAccountPassword(accountId: string, newPassword: strin
 export interface DashboardSummary {
   total_claims: number
   pending_review_claims: number
-  pending_resubmission_claims: number
+  terminated_claims: number
   high_risk_claims: number
   first_reject_rate: number
   approval_rate: number

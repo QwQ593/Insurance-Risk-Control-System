@@ -13,7 +13,7 @@ class DashboardSummary(BaseModel):
 
     total_claims: int = Field(description="案件总数")
     pending_review_claims: int = Field(description="待审核案件数")
-    pending_resubmission_claims: int = Field(description="待补件案件数")
+    terminated_claims: int = Field(default=0, description="已终结案件数")
     high_risk_claims: int = Field(description="高风险案件数")
     first_reject_rate: float = Field(default=0.0, description="初次拒绝率")
     approval_rate: float = Field(default=0.0, description="总体通过率")

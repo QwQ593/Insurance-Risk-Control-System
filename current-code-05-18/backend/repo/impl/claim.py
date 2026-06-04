@@ -66,6 +66,34 @@ class SQLClaimRepo:
                 | (m.ClaimModel.source_claim_no.like(pattern))
             )
 
+        # 在 SQL 层面按最新提交的风险等级筛选，避免分页后内存过滤丢失数据
+        if overall_level is not None:
+            max_sub_sq = (
+                select(
+                    m.SubmissionModel.claim_id,
+                    func.max(m.SubmissionModel.submission_no).label("max_no"),
+                )
+                .group_by(m.SubmissionModel.claim_id)
+                .subquery()
+            )
+            latest_sub_sq = (
+                select(m.SubmissionModel.id)
+                .join(
+                    max_sub_sq,
+                    (m.SubmissionModel.claim_id == max_sub_sq.c.claim_id)
+                    & (m.SubmissionModel.submission_no == max_sub_sq.c.max_no),
+                )
+                .where(m.SubmissionModel.overall_level == overall_level.value)
+                .subquery()
+            )
+            stmt = stmt.where(
+                m.ClaimModel.id.in_(
+                    select(m.SubmissionModel.claim_id).where(
+                        m.SubmissionModel.id.in_(select(latest_sub_sq.c.id))
+                    )
+                )
+            )
+
         total = self._s.execute(
             select(func.count()).select_from(stmt.subquery())
         ).scalar_one()
@@ -117,20 +145,10 @@ class SQLClaimRepo:
             for row in latest_rows
         }
 
-        if overall_level is not None:
-            filtered: list[Claim] = []
-            for c in claims:
-                latest_sub = latest_map.get(c.claim_id)
-                row = next((r for r in latest_rows if r.claim_id == c.claim_id), None)
-                if latest_sub and row and row.overall_level == overall_level.value:
-                    c.latest_submission = latest_sub
-                    filtered.append(c)
-            claims = filtered
-        else:
-            for c in claims:
-                latest_sub = latest_map.get(c.claim_id)
-                if latest_sub:
-                    c.latest_submission = latest_sub
+        for c in claims:
+            latest_sub = latest_map.get(c.claim_id)
+            if latest_sub:
+                c.latest_submission = latest_sub
 
         return claims, total
 

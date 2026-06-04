@@ -2,6 +2,7 @@
 
 GET  /api/claims
 POST /api/claims
+POST /api/claims/batch-import
 GET  /api/claims/{claim_id}
 GET  /api/claims/{claim_id}/payment
 GET  /api/claims/{claim_id}/notifications
@@ -9,7 +10,7 @@ GET  /api/claims/{claim_id}/lines
 POST /api/claims/{claim_id}/resubmissions
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile, File
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -299,3 +300,133 @@ def route_resubmit(
     except ClaimError as e:
         return error(422, e.message)
     return ok(submission.model_dump(mode="json"), message="补件已提交")
+
+
+@router.post("/batch-import", status_code=201)
+def route_batch_import(
+    file: UploadFile = File(...),
+    user: session_store.Session = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """通过上传 Excel 文件批量导入案件。
+
+    Excel 格式要求：
+      - 每行代表一条费用明细（ClaimLine）
+      - 同一申请人的多行明细会自动合并为一个案件
+      - 必需列：申请人姓名(SUB_AMT, DIAG_CODE/DIAG_DESC, PROV_CODE/PROV_NAME)
+      - 可选列：PROV_LEVEL, PROV_DEPT, BEN_TYPE, BEN_HEAD, BEN_HEAD_TYPE,
+                KIND_CODE, SCMA_OID_PROD_TYPE, SCMA_OID_COUNTRY_TREATMENT,
+                INCUR_DATE_FROM, INCUR_DATE_TO, INVOICE_NO
+    """
+    if user.role != "entry_clerk":
+        return error(403, "无案件录入权限，仅录入人员可导入")
+
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xls")):
+        return error(400, "请上传 .xlsx 或 .xls 格式的 Excel 文件")
+
+    import pandas as pd
+    import io
+
+    try:
+        contents = file.file.read()
+        df = pd.read_excel(io.BytesIO(contents), engine="openpyxl")
+    except Exception as e:
+        return error(422, f"Excel 文件解析失败：{str(e)}")
+
+    # 标准化列名（大小写、空格）
+    col_map = {
+        str(c).strip().upper(): str(c) for c in df.columns
+    }
+
+    required_cols = ["SUB_AMT"]
+    missing = [c for c in required_cols if c not in col_map]
+    if missing:
+        return error(
+            400,
+            f"Excel 缺少必需列：{', '.join(missing)}。"
+            f"必须包含 SUB_AMT（申报金额）列，以及 DIAG_CODE 或 DIAG_DESC 至少其一。",
+        )
+
+    results = {"success": 0, "failed": 0, "errors": []}
+
+    # 按申请人分组：同一申请人的连续行合并为一个案件
+    # 如果有"申请人姓名"列则按其分组，否则每行单独成案
+    applicant_col = None
+    for key in ["APPLICANT", "申请人", "申请人姓名", "APP_NAME"]:
+        if key in col_map:
+            applicant_col = col_map[key]
+            break
+
+    if applicant_col is not None:
+        groups = df.groupby(applicant_col, dropna=False)
+    else:
+        # 无申请人列时，每行单独创建一个案件
+        df["_auto_group"] = range(len(df))
+        groups = df.groupby("_auto_group")
+
+    for _applicant_name, group in groups:
+        try:
+            name = (
+                _applicant_name
+                if applicant_col and pd.notna(_applicant_name) and str(_applicant_name).strip()
+                else "未知申请人"
+            )
+
+            lines_data = []
+            for _, row in group.iterrows():
+                sub_amt = float(row.get(col_map.get("SUB_AMT", "SUB_AMT"), 0))
+                if sub_amt <= 0:
+                    continue
+
+                def _val(col_name: str, default=None):
+                    raw = row.get(col_map.get(col_name.upper(), col_name))
+                    if pd.isna(raw) or raw is None:
+                        return default
+                    v = str(raw).strip()
+                    return v if v else default
+
+                lines_data.append(
+                    LineCreateBody(
+                        sub_amt=sub_amt,
+                        invoice_no=_val("INVOICE_NO"),
+                        diag_code=_val("DIAG_CODE"),
+                        diag_desc=_val("DIAG_DESC"),
+                        prov_code=_val("PROV_CODE"),
+                        prov_name=_val("PROV_NAME"),
+                        prov_level=_val("PROV_LEVEL"),
+                        prov_dept=_val("PROV_DEPT"),
+                        ben_type=_val("BEN_TYPE"),
+                        ben_head=_val("BEN_HEAD"),
+                        ben_head_type=_val("BEN_HEAD_TYPE"),
+                        kind_code=_val("KIND_CODE"),
+                        scma_oid_prod_type=_val("SCMA_OID_PROD_TYPE"),
+                        scma_oid_country_treatment=_val("SCMA_OID_COUNTRY_TREATMENT"),
+                        incur_date_from=_val("INCUR_DATE_FROM"),
+                        incur_date_to=_val("INCUR_DATE_TO"),
+                    )
+                )
+
+            if not lines_data:
+                continue
+
+            create_claim(
+                claim_repo=SQLClaimRepo(db),
+                submission_repo=SQLSubmissionRepo(db),
+                claim_line_repo=SQLClaimLineRepo(db),
+                risk=_get_risk_port(),
+                applicant=ApplicantSummary(applicant_name=name),
+                source_claim_no=_val("SOURCE_CLAIM_NO"),
+                created_by=user.account_id,
+                created_by_name=user.display_name,
+                lines=lines_data,
+            )
+            results["success"] += 1
+        except ClaimError as e:
+            results["failed"] += 1
+            results["errors"].append(f"{_applicant_name}: {e.message}")
+        except Exception as e:
+            results["failed"] += 1
+            results["errors"].append(f"{_applicant_name}: {str(e)}")
+
+    db.commit()
+    return ok(results, message=f"导入完成：成功 {results['success']} 条，失败 {results['failed']} 条")

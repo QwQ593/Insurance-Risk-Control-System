@@ -162,10 +162,16 @@ def find_pending_reviews(
     *,
     page: int = 1,
     page_size: int = 20,
+    overall_level: str | None = None,
+    query: str | None = None,
 ) -> tuple[list[Claim], int]:
     """查询待审核案件列表。"""
+    from ..types.enums import RiskLevel
+    risk = RiskLevel(overall_level) if overall_level else None
     return claim_repo.find(
         process_status=ProcessStatus.PENDING_REVIEW,
+        overall_level=risk,
+        query=query,
         page=page,
         page_size=page_size,
     )

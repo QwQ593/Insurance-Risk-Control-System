@@ -15,8 +15,8 @@ class Settings(BaseModel):
     后续如需环境变量覆盖可迁移至 pydantic-settings.BaseSettings。
     """
 
-    max_appeal_count: int = 2
-    """补件次数上限。达到此次数后再次全部拒付则案件终结。"""
+    max_appeal_count: int = 0
+    """补件次数上限（已禁用）。达到此次数后再次全部拒付则案件终结。"""
 
     app_data_dir: str = "app_data"
     """运行时数据根目录，含 database / logger / exception 三个子目录。"""

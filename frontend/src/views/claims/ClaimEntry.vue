@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Plus, Trash2, UploadCloud, AlertCircle } from 'lucide-vue-next'
+import { Plus, Trash2, UploadCloud, AlertCircle, FileSpreadsheet, CheckCircle, X } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
-import { createClaim, type CreateClaimRequest } from '../../api/client'
+import { createClaim, batchImportClaims, type CreateClaimRequest } from '../../api/client'
 
 const router = useRouter()
+// ── Tab 切换 ──
+const activeTab = ref<'manual' | 'excel'>('manual')
+
+// ── 手动录入表单 ──
 const form = ref({
   applicant_name: '',
   contact_phone: '',
@@ -94,16 +98,86 @@ const submit = async () => {
     isLoading.value = false
   }
 }
+
+// ── Excel 批量导入 ──
+const excelFile = ref<File | null>(null)
+const isImporting = ref(false)
+const importResult = ref<{ success: number; failed: number; errors: string[] } | null>(null)
+
+const handleFileSelect = (e: Event) => {
+  const target = e.target as HTMLInputElement
+  if (target.files && target.files[0]) {
+    excelFile.value = target.files[0]
+    importResult.value = null
+  }
+}
+
+const handleDrop = (e: DragEvent) => {
+  e.preventDefault()
+  if (e.dataTransfer?.files && e.dataTransfer.files[0]) {
+    const file = e.dataTransfer.files[0]
+    if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+      excelFile.value = file
+      importResult.value = null
+    }
+  }
+}
+
+const handleDragOver = (e: DragEvent) => {
+  e.preventDefault()
+}
+
+const removeFile = () => {
+  excelFile.value = null
+  importResult.value = null
+}
+
+const submitImport = async () => {
+  if (!excelFile.value) return
+  isImporting.value = true
+  importResult.value = null
+  try {
+    const res = await batchImportClaims(excelFile.value)
+    importResult.value = res.data
+  } catch (error) {
+    errors.value.submit = error instanceof Error ? error.message : '导入失败'
+  } finally {
+    isImporting.value = false
+  }
+}
 </script>
 
 <template>
   <div class="max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
     <header>
       <h2 class="text-3xl font-bold text-gray-900 tracking-tight">新建案件录入</h2>
-      <p class="text-gray-500 mt-1">请准确填写申请人信息及费用明细。</p>
+      <p class="text-gray-500 mt-1">手动录入或通过 Excel 批量导入案件数据。</p>
     </header>
 
-    <form @submit.prevent="submit" class="space-y-6">
+    <!-- Tab 切换 -->
+    <div class="flex gap-1 p-1 bg-gray-100 rounded-xl w-fit">
+      <button
+        @click="activeTab = 'manual'"
+        :class="[
+          'px-5 py-2 rounded-lg text-sm font-medium transition-all',
+          activeTab === 'manual' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+        ]"
+      >
+        手动录入
+      </button>
+      <button
+        @click="activeTab = 'excel'"
+        :class="[
+          'px-5 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5',
+          activeTab === 'excel' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
+        ]"
+      >
+        <FileSpreadsheet class="w-4 h-4" /> Excel 批量导入
+      </button>
+    </div>
+
+    <!-- ═══ 手动录入 Tab ═══ -->
+    <form v-if="activeTab === 'manual'" @submit.prevent="submit" class="space-y-6">
       <section class="p-8 bg-white border border-gray-100 rounded-3xl shadow-sm">
         <h3 class="text-lg font-bold text-gray-900 mb-6 flex items-center gap-2"><span class="w-2 h-6 bg-blue-500 rounded-full"></span>申请人信息</h3>
         <div class="grid grid-cols-2 gap-6">
@@ -332,5 +406,110 @@ const submit = async () => {
         </button>
       </div>
     </form>
+
+    <!-- ═══ Excel 批量导入 Tab ═══ -->
+    <div v-if="activeTab === 'excel'" class="space-y-6">
+      <!-- 上传区域 -->
+      <section
+        class="p-8 bg-white border border-gray-100 rounded-3xl shadow-sm"
+        @drop="handleDrop"
+        @dragover="handleDragOver"
+      >
+        <h3 class="text-lg font-bold text-gray-900 mb-2 flex items-center gap-2">
+          <span class="w-2 h-6 bg-green-500 rounded-full"></span>上传 Excel 文件
+        </h3>
+        <p class="text-xs text-gray-400 mb-6 ml-4">支持 .xlsx / .xls 格式，拖拽或点击选择文件</p>
+
+        <!-- 未选文件时的拖拽区域 -->
+        <div v-if="!excelFile"
+          class="border-2 border-dashed border-gray-200 rounded-2xl p-10 text-center hover:border-blue-300 hover:bg-blue-50/30 transition-all cursor-pointer"
+          @click="(document.getElementById('excel-file-input') as HTMLInputElement)?.click()"
+        >
+          <UploadCloud class="w-12 h-12 text-gray-300 mx-auto mb-4" />
+          <p class="text-sm font-medium text-gray-600 mb-1">点击选择文件或将 Excel 拖拽到此处</p>
+          <p class="text-xs text-gray-400">支持 .xlsx、.xls 格式</p>
+          <input
+            id="excel-file-input"
+            type="file"
+            accept=".xlsx,.xls"
+            class="hidden"
+            @change="handleFileSelect"
+          />
+        </div>
+
+        <!-- 已选文件的展示 -->
+        <div v-else class="flex items-center justify-between p-4 bg-blue-50/50 border border-blue-100 rounded-xl">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-blue-100 rounded-lg flex items-center justify-center">
+              <FileSpreadsheet class="w-5 h-5 text-blue-600" />
+            </div>
+            <div>
+              <p class="text-sm font-medium text-gray-900">{{ excelFile.name }}</p>
+              <p class="text-xs text-gray-400">{{ (excelFile.size / 1024).toFixed(1) }} KB</p>
+            </div>
+          </div>
+          <button @click="removeFile" class="p-1.5 text-gray-400 hover:text-red-500 transition-colors">
+            <X class="w-5 h-5" />
+          </button>
+        </div>
+
+        <!-- Excel 格式说明 -->
+        <div class="mt-6 p-4 bg-gray-50 rounded-xl">
+          <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Excel 格式要求</p>
+          <div class="grid grid-cols-2 gap-x-8 gap-y-1 text-xs text-gray-500">
+            <div><span class="font-medium text-red-500">*</span> SUB_AMT — 申报金额（必填）</div>
+            <div>DIAG_CODE — 诊断编码</div>
+            <div><span class="font-medium text-red-500">*</span> DIAG_DESC — 诊断描述（必填之一）</div>
+            <div>PROV_CODE — 医疗机构编码</div>
+            <div><span class="font-medium text-red-500">*</span> PROV_NAME — 医疗机构名称（必填之一）</div>
+            <div>PROV_LEVEL — 医院等级</div>
+            <div>申请人 / APPLICANT — 申请人姓名（按此列分组合并案件）</div>
+            <div>INCUR_DATE_FROM / INCUR_DATE_TO — 费用发生日期</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 导入结果 -->
+      <section v-if="importResult" class="p-6 bg-white border border-gray-100 rounded-2xl shadow-sm">
+        <div class="flex items-center gap-2 mb-4">
+          <CheckCircle :class="['w-5 h-5', importResult.failed === 0 ? 'text-green-500' : 'text-amber-500']" />
+          <h3 class="font-bold text-gray-900">导入结果</h3>
+        </div>
+        <div class="flex gap-6 mb-4">
+          <div class="text-center">
+            <div class="text-2xl font-black text-green-600">{{ importResult.success }}</div>
+            <div class="text-xs text-gray-400">成功导入</div>
+          </div>
+          <div class="text-center" v-if="importResult.failed > 0">
+            <div class="text-2xl font-black text-red-500">{{ importResult.failed }}</div>
+            <div class="text-xs text-gray-400">导入失败</div>
+          </div>
+        </div>
+        <div v-if="importResult.errors.length > 0" class="max-h-40 overflow-y-auto space-y-1">
+          <div v-for="(err, idx) in importResult.errors" :key="idx" class="text-xs text-red-500 bg-red-50 px-3 py-1.5 rounded-lg">
+            {{ err }}
+          </div>
+        </div>
+      </section>
+
+      <!-- 操作按钮 -->
+      <div class="flex justify-end gap-4 pt-2">
+        <button type="button" @click="router.back()" class="px-6 py-3 font-bold text-gray-500 bg-gray-100 rounded-xl hover:bg-gray-200">返回</button>
+        <button
+          @click="submitImport"
+          :disabled="!excelFile || isImporting"
+          class="px-8 py-3 font-bold text-white bg-green-600 rounded-xl hover:bg-green-700 shadow-lg shadow-green-500/30 flex items-center gap-2 disabled:opacity-50"
+        >
+          <UploadCloud class="w-5 h-5"/>
+          <span v-if="!isImporting">开始导入</span>
+          <span v-else>导入中...</span>
+        </button>
+      </div>
+
+      <!-- 错误提示 -->
+      <p v-if="errors.submit" class="text-red-500 text-sm flex items-center gap-1">
+        <AlertCircle class="w-4 h-4" /> {{ errors.submit }}
+      </p>
+    </div>
   </div>
 </template>
