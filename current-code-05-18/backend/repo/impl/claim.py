@@ -21,9 +21,10 @@ from ._convert import (
 
 
 class SQLClaimRepo:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, since=None) -> None:
         super().__init__()
         self._s = session
+        self._since = since  # datetime | None，用于看板时间筛选
 
     def _get_account_name_map(self, account_ids: set[str]) -> dict[str, str]:
         if not account_ids:
@@ -197,23 +198,26 @@ class SQLClaimRepo:
         return claim_from_row(merged, account_name_map=name_map)
 
     def count_by_status(self) -> dict[ProcessStatus, int]:
-        rows = self._s.execute(
-            select(m.ClaimModel.process_status, func.count()).group_by(
-                m.ClaimModel.process_status
-            )
-        ).all()
+        stmt = select(m.ClaimModel.process_status, func.count()).group_by(
+            m.ClaimModel.process_status
+        )
+        if self._since is not None:
+            stmt = stmt.where(m.ClaimModel.created_at >= self._since)
+        rows = self._s.execute(stmt).all()
         return {cast(ProcessStatus, row[0]): row[1] for row in rows}
 
     def count_total(self) -> int:
-        return self._s.execute(
-            select(func.count()).select_from(m.ClaimModel)
-        ).scalar_one()
+        stmt = select(func.count()).select_from(m.ClaimModel)
+        if self._since is not None:
+            stmt = stmt.where(m.ClaimModel.created_at >= self._since)
+        return self._s.execute(stmt).scalar_one()
 
 
 class SQLSubmissionRepo:
-    def __init__(self, session: Session) -> None:
+    def __init__(self, session: Session, since=None) -> None:
         super().__init__()
         self._s = session
+        self._since = since  # datetime | None，用于看板时间筛选
 
     def _get_account_name_map(self, account_ids: set[str]) -> dict[str, str]:
         if not account_ids:
@@ -298,7 +302,7 @@ class SQLSubmissionRepo:
             .group_by(m.SubmissionModel.claim_id)
             .subquery()
         )
-        rows = self._s.execute(
+        stmt = (
             select(m.SubmissionModel.overall_level, func.count())
             .join(
                 subq,
@@ -307,7 +311,13 @@ class SQLSubmissionRepo:
             )
             .where(m.SubmissionModel.overall_level.isnot(None))
             .group_by(m.SubmissionModel.overall_level)
-        ).all()
+        )
+        if self._since is not None:
+            stmt = stmt.join(
+                m.ClaimModel,
+                m.SubmissionModel.claim_id == m.ClaimModel.id,
+            ).where(m.ClaimModel.created_at >= self._since)
+        rows = self._s.execute(stmt).all()
         return {cast(RiskLevel, row[0]): row[1] for row in rows}
 
     def _build_submission(

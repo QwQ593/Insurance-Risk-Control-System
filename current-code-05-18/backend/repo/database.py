@@ -110,8 +110,15 @@ def _migrate_missing_columns(models) -> None:
                 if col.name not in existing_cols:
                     col_type = str(col.type).upper()
                     default_clause = ""
+                    has_callable_default = False
                     if col.default is not None:
-                        default_clause = f" DEFAULT {col.default.arg!r}"
+                        arg = col.default.arg
+                        if callable(arg):
+                            # SQLite 不允许 ALTER ADD COLUMN 带 CURRENT_TIMESTAMP 等非常量默认
+                            # 先不加默认值，后面回填
+                            has_callable_default = True
+                        else:
+                            default_clause = f" DEFAULT {arg!r}"
                     elif col.nullable:
                         default_clause = " DEFAULT NULL"
 
@@ -120,6 +127,17 @@ def _migrate_missing_columns(models) -> None:
                             f"ALTER TABLE {table_name} ADD COLUMN {col.name} {col_type}{default_clause}"
                         )
                     )
+
+                    # 对 callable default 列，回填现有行后再设默认值
+                    if has_callable_default:
+                        from datetime import datetime
+                        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        session.execute(
+                            __import__("sqlalchemy").text(
+                                f"UPDATE {table_name} SET {col.name} = :now WHERE {col.name} IS NULL"
+                            ),
+                            {"now": now_str},
+                        )
     finally:
         session.commit()
         session.close()

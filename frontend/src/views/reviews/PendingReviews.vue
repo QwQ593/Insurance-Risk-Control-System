@@ -267,8 +267,9 @@ const pageNumbers = computed(() => {
       <div 
         v-for="claim in sortedClaims" 
         :key="claim.claim_id" 
+        @click="router.push(`/claims/${claim.claim_id}`)"
         :class="[
-          'p-5 bg-white border rounded-xl shadow-sm hover:shadow-md cursor-pointer transition-all',
+          'p-5 bg-white border rounded-xl shadow-sm hover:shadow-md cursor-pointer transition-all group',
           claim.latest_submission.overall_level === '高' ? 'border-red-200' : 'border-gray-100'
         ]"
       >
@@ -283,7 +284,7 @@ const pageNumbers = computed(() => {
             </div>
             <div>
               <div class="flex items-center gap-3">
-                <h3 class="font-bold text-gray-900">{{ claim.claim_id }}</h3>
+                <h3 class="font-bold text-gray-900 group-hover:text-blue-600 transition-colors">{{ claim.claim_id }}</h3>
                 <span :class="['px-2.5 py-1 text-xs font-medium rounded-full', riskColors[claim.latest_submission.overall_level] || 'bg-gray-100 text-gray-600']">
                   {{ claim.latest_submission.overall_level }}风险
                 </span>
@@ -299,23 +300,30 @@ const pageNumbers = computed(() => {
                 <span class="flex items-center gap-1">
                   <Hash class="w-3.5 h-3.5" /> {{ claim.latest_submission.line_count }} 条明细
                 </span>
-                <span class="flex items-center gap-1">
-                  <ShieldCheck class="w-3.5 h-3.5" /> 风险分 {{ getRiskScore(claim).toFixed(0) }}
-                </span>
               </div>
             </div>
           </div>
           <div class="flex items-center gap-4">
             <div class="text-right">
               <div class="font-bold text-gray-900">¥{{ getTotalAmount(claim).toLocaleString() }}</div>
+              <!-- 风险评分进度条 -->
+              <div class="flex items-center gap-2 mt-1.5">
+                <div class="w-20 h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                  <div 
+                    class="h-full rounded-full transition-all duration-500"
+                    :class="getRiskScore(claim) >= 70 ? 'bg-red-500' : getRiskScore(claim) >= 40 ? 'bg-amber-400' : 'bg-green-500'"
+                    :style="{ width: Math.min(getRiskScore(claim), 100) + '%' }"
+                  ></div>
+                </div>
+                <span class="text-xs font-mono font-semibold" :class="getRiskScore(claim) >= 70 ? 'text-red-500' : getRiskScore(claim) >= 40 ? 'text-amber-500' : 'text-green-500'">
+                  {{ getRiskScore(claim).toFixed(0) }}
+                </span>
+              </div>
             </div>
-            <button 
-              @click="router.push(`/claims/${claim.claim_id}`)"
-              class="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white font-semibold rounded-xl hover:bg-blue-700 transition-colors"
-            >
-              进入审核
+            <div class="flex items-center gap-1 text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
+              <span class="text-sm font-medium">查看</span>
               <ArrowRight class="w-4 h-4" />
-            </button>
+            </div>
           </div>
         </div>
       </div>

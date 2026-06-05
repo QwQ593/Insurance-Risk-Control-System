@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CheckCircle, RotateCcw, ArrowLeft, AlertTriangle, FileText, User, Calendar, ChevronDown, ChevronUp, ShieldCheck, Zap } from 'lucide-vue-next'
 import { getClaimDetail, submitReview, type ClaimDetail as ClaimDetailType } from '../../api/client'
@@ -40,7 +40,47 @@ const loadClaimDetail = async () => {
 
 onMounted(() => {
   loadClaimDetail()
+  window.addEventListener('keydown', handleKeydown)
 })
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown)
+})
+
+// ── 键盘快捷键 ──
+const shortcutHint = ref('')
+
+function showShortcutHint(text: string) {
+  shortcutHint.value = text
+  setTimeout(() => { shortcutHint.value = '' }, 1500)
+}
+
+function handleKeydown(e: KeyboardEvent) {
+  // 如果焦点在输入框内，不拦截
+  const tag = (e.target as HTMLElement)?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+
+  if (!isReviewer.value || claim.value?.process_status !== '待审核') return
+
+  if (e.key === 'a' || e.key === 'A') {
+    e.preventDefault()
+    selectAllLines('AC')
+    showShortcutHint('全部通过')
+  } else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault()
+    selectAllLines('RJ')
+    showShortcutHint('全部拒付')
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    if (allLinesSelected.value) {
+      handleSubmitReview()
+      showShortcutHint('提交裁决')
+    }
+  } else if (e.key === 'Escape') {
+    e.preventDefault()
+    router.back()
+  }
+}
 
 const riskColors: Record<string, string> = {
   '低': 'bg-green-100 text-green-700',
@@ -147,6 +187,13 @@ const canResubmit = computed(() => {
       </div>
     </div>
 
+    <!-- 快捷键提示浮层 -->
+    <Transition name="fade">
+      <div v-if="shortcutHint" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-gray-900/80 text-white px-6 py-3 rounded-xl text-sm font-medium shadow-lg backdrop-blur-sm">
+        {{ shortcutHint }}
+      </div>
+    </Transition>
+
     <!-- 加载状态 -->
     <div v-if="isLoading" class="py-20 text-center">
       <div class="w-12 h-12 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin mx-auto"></div>
@@ -246,11 +293,44 @@ const canResubmit = computed(() => {
         
         <!-- 综合风险结果 -->
         <div class="mt-4 p-4 bg-white/70 rounded-xl border border-blue-100">
-          <div class="flex items-center gap-2 mb-2">
+          <div class="flex items-center gap-2 mb-3">
             <ShieldCheck class="w-5 h-5 text-blue-600" />
             <span class="font-semibold text-gray-700">综合风险评估</span>
           </div>
-          <p class="text-gray-600">{{ claim.latest_submission.summary }}</p>
+          <!-- 风险评分仪表盘 -->
+          <div class="flex items-center gap-6 mb-3">
+            <div class="relative w-24 h-24 flex-shrink-0">
+              <svg viewBox="0 0 100 100" class="w-full h-full">
+                <!-- 底环 -->
+                <circle cx="50" cy="50" r="42" fill="none" stroke="#E5E7EB" stroke-width="8" stroke-linecap="round"
+                  :stroke-dasharray="264" :stroke-dashoffset="0"
+                  transform="rotate(-90 50 50)" />
+                <!-- 分数环 -->
+                <circle cx="50" cy="50" r="42" fill="none" 
+                  :stroke="claim.latest_submission.overall_score >= 70 ? '#EF4444' : claim.latest_submission.overall_score >= 40 ? '#F59E0B' : '#22C55E'"
+                  stroke-width="8" stroke-linecap="round"
+                  :stroke-dasharray="264"
+                  :stroke-dashoffset="264 - (264 * Math.min(claim.latest_submission.overall_score ?? 0, 100) / 100)"
+                  transform="rotate(-90 50 50)"
+                  class="transition-all duration-700" />
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center">
+                <span class="text-xl font-black leading-none" :class="claim.latest_submission.overall_score >= 70 ? 'text-red-500' : claim.latest_submission.overall_score >= 40 ? 'text-amber-500' : 'text-green-500'">
+                  {{ (claim.latest_submission.overall_score ?? 0).toFixed(0) }}
+                </span>
+                <span class="text-[9px] text-gray-400 mt-0.5">风险分</span>
+              </div>
+            </div>
+            <div class="flex-1">
+              <p class="text-gray-600 text-sm">{{ claim.latest_submission.summary }}</p>
+              <div class="mt-2 flex items-center gap-2">
+                <span class="text-xs text-gray-400">风险等级</span>
+                <span :class="['px-2 py-0.5 text-xs font-medium rounded-full', riskColors[claim.latest_submission.overall_level] || 'bg-gray-100 text-gray-600']">
+                  {{ claim.latest_submission.overall_level }}风险
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -423,14 +503,16 @@ const canResubmit = computed(() => {
 
       <!-- 底部操作栏 -->
       <div v-if="isReviewer && claim.process_status === '待审核'" class="fixed bottom-10 left-1/2 -translate-x-1/2 bg-white/90 backdrop-blur-md border border-gray-200 p-4 rounded-3xl shadow-2xl flex items-center gap-4 z-40 px-8">
-        <span class="text-sm font-bold text-gray-500 mr-4 pr-6 border-r border-gray-200">审核裁决</span>
-        <button @click="selectAllLines('RJ')" class="flex items-center gap-2 px-6 py-3 bg-amber-50 text-amber-600 font-bold rounded-2xl hover:bg-amber-100 transition-colors">
+        <span class="text-sm font-bold text-gray-500 mr-2 pr-4 border-r border-gray-200">审核裁决</span>
+        <button @click="selectAllLines('RJ')" class="flex items-center gap-2 px-5 py-3 bg-amber-50 text-amber-600 font-bold rounded-2xl hover:bg-amber-100 transition-colors">
           <RotateCcw class="w-5 h-5" />
           全部拒付
+          <kbd class="ml-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] rounded font-mono">R</kbd>
         </button>
-        <button @click="selectAllLines('AC')" class="flex items-center gap-2 px-6 py-3 bg-green-50 text-green-600 font-bold rounded-2xl hover:bg-green-100 transition-colors">
+        <button @click="selectAllLines('AC')" class="flex items-center gap-2 px-5 py-3 bg-green-50 text-green-600 font-bold rounded-2xl hover:bg-green-100 transition-colors">
           <CheckCircle class="w-5 h-5" />
           全部通过
+          <kbd class="ml-1 px-1.5 py-0.5 bg-green-100 text-green-700 text-[10px] rounded font-mono">A</kbd>
         </button>
         <input 
           v-model="reviewNote"
@@ -445,6 +527,7 @@ const canResubmit = computed(() => {
         >
           <CheckCircle class="w-5 h-5" />
           提交裁决
+          <kbd class="ml-1 px-1.5 py-0.5 bg-blue-500 text-blue-200 text-[10px] rounded font-mono">Enter</kbd>
         </button>
       </div>
 

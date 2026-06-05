@@ -1,69 +1,74 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { Activity, TrendingUp, CheckCircle, AlertCircle, Clock, DollarSign, Ban, ArrowUpRight, ArrowDownRight } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { Activity, TrendingUp, CheckCircle, AlertCircle, Ban, DollarSign, ArrowUpRight, ArrowDownRight, AlertTriangle, ShieldAlert } from 'lucide-vue-next'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
-import { PieChart, BarChart } from 'echarts/charts'
+import { PieChart, BarChart, LineChart } from 'echarts/charts'
 import {
   TitleComponent,
   TooltipComponent,
   LegendComponent,
-  GridComponent
+  GridComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import {
   getDashboardSummary,
   getProcessStatusDistribution,
   getRiskLevelDistribution,
-  getPaymentStatusDistribution,
+  getClaimRateTrend,
+  getRuleHitTop5,
+  getRiskAlerts,
   type DashboardSummary,
-  type DistributionItem
+  type DistributionItem,
+  type ClaimRateTrendItem,
+  type RuleHitItem,
+  type RiskAlertItem
 } from '../../api/client'
 
 use([
   CanvasRenderer,
   PieChart,
   BarChart,
+  LineChart,
   TitleComponent,
   TooltipComponent,
   LegendComponent,
-  GridComponent
+  GridComponent,
+  MarkLineComponent
 ])
 
+const router = useRouter()
 const summary = ref<DashboardSummary | null>(null)
 const prevSummary = ref<DashboardSummary | null>(null)
 const processStatusData = ref<DistributionItem[]>([])
 const riskLevelData = ref<DistributionItem[]>([])
-const paymentStatusData = ref<DistributionItem[]>([])
+const claimRateTrendData = ref<ClaimRateTrendItem[]>([])
+const ruleHitData = ref<RuleHitItem[]>([])
+const riskAlertData = ref<RiskAlertItem[]>([])
 const isLoading = ref(true)
-
-// ── 时间范围 ──
-type TimeRange = 'all' | 'today' | 'week' | 'month'
-const timeRange = ref<TimeRange>('all')
-const timeRangeLabels: Record<TimeRange, string> = {
-  all: '全部',
-  today: '今日',
-  week: '本周',
-  month: '本月'
-}
 
 const loadDashboardData = async () => {
   isLoading.value = true
   try {
-    const [summaryRes, processRes, riskRes, paymentRes] = await Promise.all([
+    const [summaryRes, processRes, riskRes, trendRes, ruleRes, alertRes] = await Promise.all([
       getDashboardSummary(),
       getProcessStatusDistribution(),
       getRiskLevelDistribution(),
-      getPaymentStatusDistribution()
+      getClaimRateTrend(7),
+      getRuleHitTop5(),
+      getRiskAlerts(5)
     ])
     if (summaryRes.code === 0) {
-      // 保存上一次数据用于趋势对比
       prevSummary.value = summary.value
       summary.value = summaryRes.data
     }
     if (processRes.code === 0) processStatusData.value = processRes.data.items
     if (riskRes.code === 0) riskLevelData.value = riskRes.data.items
-    if (paymentRes.code === 0) paymentStatusData.value = paymentRes.data.items
+    if (trendRes.code === 0) claimRateTrendData.value = trendRes.data.items
+    if (ruleRes.code === 0) ruleHitData.value = ruleRes.data.items
+    if (alertRes.code === 0) riskAlertData.value = alertRes.data.items
   } catch (error) {
     console.error('Failed to load dashboard data:', error)
   } finally {
@@ -202,54 +207,160 @@ const processBarOption = computed(() => ({
   }]
 }))
 
-// ── 支付状态柱状图 ──
-const paymentBarOption = computed(() => ({
-  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-  grid: { left: '3%', right: '12%', bottom: '8%', containLabel: true },
-  xAxis: {
-    type: 'category',
-    data: paymentStatusData.value.map(d => d.label),
-    axisLabel: { color: '#6B7280', fontSize: 12, rotate: paymentStatusData.value.length > 4 ? 20 : 0 },
-    axisTick: { show: false },
-    axisLine: { lineStyle: { color: '#E5E7EB' } }
-  },
-  yAxis: { type: 'value', axisLabel: { color: '#9CA3AF', fontSize: 12 }, splitLine: { lineStyle: { color: '#F3F4F6' } } },
-  series: [{
-    type: 'bar',
-    barWidth: 40,
-    itemStyle: {
-      borderRadius: [8, 8, 0, 0],
-      color: (params: any) => {
-        const colors = ['#3B82F6', '#22C55E', '#EF4444', '#F59E0B']
-        return colors[params.dataIndex % colors.length]
+// ── 理赔率趋势折线面积图 ──
+const claimRateTrendOption = computed(() => {
+  const data = claimRateTrendData.value
+  const maxRate = data.length > 0 ? Math.max(...data.map(d => d.claim_rate), 60) : 100
+  return {
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(255,255,255,0.96)',
+      borderColor: '#E5E7EB',
+      borderWidth: 1,
+      textStyle: { color: '#374151', fontSize: 13 },
+      formatter: (params: any) => {
+        const p = params[0]
+        const d = data[p.dataIndex]
+        return `<div style="font-weight:700;margin-bottom:4px">${d.date}</div>
+          <div>理赔率: <strong style="color:#3B82F6">${d.claim_rate}%</strong></div>
+          <div>新增: ${d.total} 件 / 完成: ${d.completed} 件</div>
+          <div>支付金额: ¥${d.paid_amount.toLocaleString()}</div>`
       }
     },
-    data: paymentStatusData.value.map(d => d.count),
-    label: { show: true, position: 'top', color: '#6B7280', fontSize: 11 }
-  }]
-}))
+    grid: { left: '3%', right: '4%', bottom: '8%', top: '10%', containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: data.map(d => d.date),
+      axisLabel: { color: '#9CA3AF', fontSize: 12 },
+      axisTick: { show: false },
+      axisLine: { lineStyle: { color: '#E5E7EB' } },
+      boundaryGap: false
+    },
+    yAxis: {
+      type: 'value',
+      name: '理赔率(%)',
+      nameTextStyle: { color: '#9CA3AF', fontSize: 11 },
+      max: Math.ceil(maxRate * 1.2),
+      axisLabel: { color: '#9CA3AF', fontSize: 12, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: '#F3F4F6' } }
+    },
+    series: [
+      {
+        name: '理赔率',
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 8,
+        lineStyle: { color: '#3B82F6', width: 3 },
+        itemStyle: { color: '#3B82F6', borderWidth: 2, borderColor: '#fff' },
+        areaStyle: {
+          color: {
+            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(59,130,246,0.25)' },
+              { offset: 1, color: 'rgba(59,130,246,0.02)' }
+            ]
+          }
+        },
+        data: data.map(d => d.claim_rate),
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          lineStyle: { color: '#EF4444', type: 'dashed', width: 2 },
+          data: [{ yAxis: 60, label: { formatter: '预警线 60%', color: '#EF4444', fontSize: 11, position: 'insideEndTop' } }]
+        }
+      },
+      {
+        name: '新增案件',
+        type: 'bar',
+        barWidth: 16,
+        itemStyle: { color: 'rgba(148,163,184,0.25)', borderRadius: [4, 4, 0, 0] },
+        yAxisIndex: 0,
+        data: data.map(d => d.total > 0 ? (d.total / Math.max(...data.map(x => x.total), 1)) * maxRate * 0.6 : 0),
+        tooltip: { show: false },
+        z: -1
+      }
+    ]
+  }
+})
+
+// ── 规则命中 Top5 横向柱状图 ──
+const ruleHitOption = computed(() => {
+  const data = [...ruleHitData.value].reverse()
+  const maxCount = data.length > 0 ? Math.max(...data.map(d => d.hit_count)) : 1
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (params: any) => {
+        const p = params[0]
+        const d = ruleHitData.value[ruleHitData.value.length - 1 - p.dataIndex]
+        return `<strong>${d.rule_name}</strong><br/>命中次数: ${d.hit_count}<br/>严重程度: ${d.severity}`
+      }
+    },
+    grid: { left: '3%', right: '15%', bottom: '3%', top: '3%', containLabel: true },
+    xAxis: {
+      type: 'value',
+      max: maxCount * 1.2,
+      axisLabel: { color: '#9CA3AF', fontSize: 11 },
+      splitLine: { lineStyle: { color: '#F3F4F6' } }
+    },
+    yAxis: {
+      type: 'category',
+      data: data.map(d => d.rule_name.length > 8 ? d.rule_name.slice(0, 8) + '...' : d.rule_name),
+      axisLabel: { color: '#374151', fontSize: 12 },
+      axisTick: { show: false },
+      axisLine: { show: false }
+    },
+    series: [{
+      type: 'bar',
+      barWidth: 18,
+      data: data.map(d => ({
+        value: d.hit_count,
+        itemStyle: {
+          borderRadius: [0, 6, 6, 0],
+          color: d.severity === '高风险' ? '#EF4444' : d.severity === '关注' ? '#F59E0B' : '#3B82F6'
+        }
+      })),
+      label: { show: true, position: 'right', color: '#6B7280', fontSize: 12, formatter: (p: any) => `${p.value} 次` }
+    }]
+  }
+})
+
+// ── 风险预警严重程度样式 ──
+function severityStyle(severity: string) {
+  switch (severity) {
+    case '高风险': return { bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200', dot: 'bg-red-500' }
+    case '关注': return { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', dot: 'bg-amber-500' }
+    default: return { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200', dot: 'bg-blue-500' }
+  }
+}
+
+function formatAlertTime(timeStr: string) {
+  if (!timeStr) return ''
+  const d = new Date(timeStr)
+  const now = new Date()
+  const diffMs = now.getTime() - d.getTime()
+  const diffMin = Math.floor(diffMs / 60000)
+  if (diffMin < 60) return `${diffMin} 分钟前`
+  const diffH = Math.floor(diffMin / 60)
+  if (diffH < 24) return `${diffH} 小时前`
+  const diffD = Math.floor(diffH / 24)
+  return `${diffD} 天前`
+}
+
+function goToClaim(claimId: string) {
+  router.push(`/claims/${claimId}`)
+}
 </script>
 
 <template>
   <div class="space-y-8">
     <!-- 标题 -->
-    <header class="flex justify-between items-end">
+    <header>
       <div>
         <h2 class="text-3xl font-bold text-gray-900 tracking-tight">业务管理看板</h2>
         <p class="text-gray-500 mt-1">全局风控数据与理赔状态可视化分析</p>
-      </div>
-      <!-- 时间范围选择器 -->
-      <div class="flex gap-1 p-1 bg-gray-100 rounded-xl">
-        <button
-          v-for="(label, key) in timeRangeLabels" :key="key"
-          @click="timeRange = key as TimeRange"
-          :class="[
-            'px-4 py-2 rounded-lg text-sm font-medium transition-all',
-            timeRange === key ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-          ]"
-        >
-          {{ label }}
-        </button>
       </div>
     </header>
 
@@ -310,45 +421,59 @@ const paymentBarOption = computed(() => ({
         </div>
       </section>
 
-      <!-- ═══ 图表区：下排（支付状态 + 关键指标摘要） ═══ -->
+      <!-- ═══ 图表区：下排（理赔率趋势 + 规则命中 & 风险预警） ═══ -->
       <section class="grid grid-cols-5 gap-6">
-        <!-- 支付状态柱状图 -->
+        <!-- 理赔率趋势折线面积图 -->
         <div class="col-span-3 bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
           <div class="flex items-center gap-2 mb-1">
-            <div class="w-1.5 h-5 bg-cyan-500 rounded-full"></div>
-            <h3 class="font-bold text-gray-900 text-base">支付状态分布</h3>
+            <div class="w-1.5 h-5 bg-blue-500 rounded-full"></div>
+            <h3 class="font-bold text-gray-900 text-base">理赔率趋势</h3>
           </div>
-          <p class="text-xs text-gray-400 mb-4 ml-4">案件支付结果统计</p>
-          <VChart :option="paymentBarOption" autoresize style="height: 240px" />
+          <p class="text-xs text-gray-400 mb-4 ml-4">近7日理赔率走势与预警线</p>
+          <VChart :option="claimRateTrendOption" autoresize style="height: 280px" />
         </div>
 
-        <!-- 关键指标摘要面板 -->
-        <div v-if="summary" class="col-span-2 bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-          <h3 class="font-bold text-base mb-5 text-gray-900">关键指标摘要</h3>
-          <div class="space-y-4">
-            <div class="flex justify-between items-center pb-3 border-b border-gray-100">
-              <span class="text-sm text-gray-500">初次拒绝率</span>
-              <span class="text-lg font-bold" :class="(summary.first_reject_rate * 100) > 30 ? 'text-red-500' : 'text-green-600'">
-                {{ (summary.first_reject_rate * 100).toFixed(1) }}%
+        <!-- 规则命中 Top5 + 风险预警 -->
+        <div class="col-span-2 bg-white border border-gray-100 rounded-2xl shadow-sm p-6 flex flex-col">
+          <!-- 规则命中 Top5 -->
+          <div class="mb-4">
+            <div class="flex items-center gap-2 mb-1">
+              <div class="w-1.5 h-5 bg-amber-500 rounded-full"></div>
+              <h3 class="font-bold text-gray-900 text-base">规则命中 Top 5</h3>
+            </div>
+            <p class="text-xs text-gray-400 mb-3 ml-4">命中次数最多的风控规则</p>
+            <VChart v-if="ruleHitData.length > 0" :option="ruleHitOption" autoresize style="height: 180px" />
+            <div v-else class="h-[180px] flex items-center justify-center text-gray-400 text-sm">暂无规则命中数据</div>
+          </div>
+
+          <!-- 风险预警信号 -->
+          <div class="flex-1 border-t border-gray-100 pt-4">
+            <div class="flex items-center gap-2 mb-3">
+              <div class="w-1.5 h-5 bg-red-500 rounded-full"></div>
+              <h3 class="font-bold text-gray-900 text-base">风险预警</h3>
+              <span v-if="riskAlertData.length > 0" class="ml-auto px-2 py-0.5 bg-red-50 text-red-600 text-xs font-bold rounded-full">
+                {{ riskAlertData.length }} 条
               </span>
             </div>
-            <div class="flex justify-between items-center pb-3 border-b border-gray-100">
-              <span class="text-sm text-gray-500">总体通过率</span>
-              <span class="text-lg font-bold text-green-600">{{ (summary.approval_rate * 100).toFixed(1) }}%</span>
+            <div v-if="riskAlertData.length > 0" class="space-y-2 max-h-[200px] overflow-y-auto">
+              <div v-for="alert in riskAlertData" :key="alert.claim_id + alert.alert_time"
+                :class="['flex items-center gap-3 p-2.5 rounded-lg border cursor-pointer hover:shadow-sm transition-all', severityStyle(alert.severity).bg, severityStyle(alert.severity).border]"
+                @click="goToClaim(alert.claim_id)">
+                <div :class="['w-2 h-2 rounded-full flex-shrink-0', severityStyle(alert.severity).dot]"></div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-gray-900 truncate">{{ alert.claim_no }}</span>
+                    <span :class="['text-[10px] px-1.5 py-0.5 rounded font-bold', severityStyle(alert.severity).text, severityStyle(alert.severity).bg]">
+                      {{ alert.severity }}
+                    </span>
+                  </div>
+                  <div class="text-xs text-gray-500 truncate">{{ alert.rule_name }}</div>
+                </div>
+                <span class="text-[11px] text-gray-400 flex-shrink-0">{{ formatAlertTime(alert.alert_time) }}</span>
+              </div>
             </div>
-            <div class="flex justify-between items-center pb-3 border-b border-gray-100">
-              <span class="text-sm text-gray-500">案件终结率</span>
-              <span class="text-lg font-bold text-gray-900">{{ (summary.terminated_rate * 100).toFixed(1) }}%</span>
-            </div>
-            <div class="flex justify-between items-center pb-3 border-b border-gray-100">
-              <span class="text-sm text-gray-500">已支付案件</span>
-              <span class="text-lg font-bold text-emerald-600">{{ summary.paid_claims.toLocaleString() }}</span>
-            </div>
-            <div class="flex justify-between items-center">
-              <span class="text-sm text-gray-500">支付失败案件</span>
-              <span class="text-lg font-bold" :class="summary.payment_failed_claims > 0 ? 'text-orange-500' : 'text-green-600'">
-                {{ summary.payment_failed_claims.toLocaleString() }}
-              </span>
+            <div v-else class="flex items-center justify-center h-20 text-gray-400 text-sm">
+              <ShieldAlert class="w-4 h-4 mr-1" /> 暂无风险预警
             </div>
           </div>
         </div>

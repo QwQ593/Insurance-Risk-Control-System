@@ -615,11 +615,12 @@ export interface DashboardSummary {
   payment_failed_claims: number
 }
 
-export async function getDashboardSummary(): Promise<ApiResponse<DashboardSummary>> {
+export async function getDashboardSummary(period?: string): Promise<ApiResponse<DashboardSummary>> {
   if (USE_MOCK_API) {
     return mockApi.getDashboardSummary()
   }
-  return fetchApi<DashboardSummary>('/dashboard/summary')
+  const params = period && period !== 'all' ? `?period=${period}` : ''
+  return fetchApi<DashboardSummary>(`/dashboard/summary${params}`)
 }
 
 export interface DistributionItem {
@@ -629,26 +630,69 @@ export interface DistributionItem {
   ratio: number
 }
 
-export async function getProcessStatusDistribution(): Promise<ApiResponse<{ items: DistributionItem[] }>> {
+export async function getProcessStatusDistribution(period?: string): Promise<ApiResponse<{ items: DistributionItem[] }>> {
   if (USE_MOCK_API) {
     return mockApi.getProcessStatusDistribution()
   }
-  return fetchApi<{ items: DistributionItem[] }>('/dashboard/process-status-distribution')
+  const params = period && period !== 'all' ? `?period=${period}` : ''
+  return fetchApi<{ items: DistributionItem[] }>(`/dashboard/process-status-distribution${params}`)
 }
 
-export async function getLineStatusDistribution(): Promise<ApiResponse<{ items: DistributionItem[] }>> {
-  return fetchApi<{ items: DistributionItem[] }>('/dashboard/line-status-distribution')
+export async function getLineStatusDistribution(period?: string): Promise<ApiResponse<{ items: DistributionItem[] }>> {
+  const params = period && period !== 'all' ? `?period=${period}` : ''
+  return fetchApi<{ items: DistributionItem[] }>(`/dashboard/line-status-distribution${params}`)
 }
 
-export async function getRiskLevelDistribution(): Promise<ApiResponse<{ items: DistributionItem[] }>> {
+export async function getRiskLevelDistribution(period?: string): Promise<ApiResponse<{ items: DistributionItem[] }>> {
   if (USE_MOCK_API) {
     return mockApi.getRiskLevelDistribution()
   }
-  return fetchApi<{ items: DistributionItem[] }>('/dashboard/risk-level-distribution')
+  const params = period && period !== 'all' ? `?period=${period}` : ''
+  return fetchApi<{ items: DistributionItem[] }>(`/dashboard/risk-level-distribution${params}`)
 }
 
-export async function getPaymentStatusDistribution(): Promise<ApiResponse<{ items: DistributionItem[] }>> {
-  return fetchApi<{ items: DistributionItem[] }>('/dashboard/payment-status-distribution')
+export async function getPaymentStatusDistribution(period?: string): Promise<ApiResponse<{ items: DistributionItem[] }>> {
+  const params = period && period !== 'all' ? `?period=${period}` : ''
+  return fetchApi<{ items: DistributionItem[] }>(`/dashboard/payment-status-distribution${params}`)
+}
+
+export interface ClaimRateTrendItem {
+  date: string
+  total: number
+  completed: number
+  paid_amount: number
+  claim_rate: number
+}
+
+export async function getClaimRateTrend(days?: number): Promise<ApiResponse<{ items: ClaimRateTrendItem[] }>> {
+  const params = days ? `?days=${days}` : ''
+  return fetchApi<{ items: ClaimRateTrendItem[] }>(`/dashboard/claim-rate-trend${params}`)
+}
+
+export interface RuleHitItem {
+  rule_code: string
+  rule_name: string
+  hit_count: number
+  severity: string
+}
+
+export async function getRuleHitTop5(): Promise<ApiResponse<{ items: RuleHitItem[] }>> {
+  return fetchApi<{ items: RuleHitItem[] }>('/dashboard/rule-hit-top5')
+}
+
+export interface RiskAlertItem {
+  claim_id: string
+  claim_no: string
+  alert_time: string
+  severity: string
+  rule_name: string
+  rule_code: string
+  overall_level: string
+}
+
+export async function getRiskAlerts(limit?: number): Promise<ApiResponse<{ items: RiskAlertItem[] }>> {
+  const params = limit ? `?limit=${limit}` : ''
+  return fetchApi<{ items: RiskAlertItem[] }>(`/dashboard/risk-alerts${params}`)
 }
 
 export async function getRoles(): Promise<ApiResponse<{ value: string; label: string }[]>> {

@@ -1,7 +1,10 @@
 """Service 层 — 看板统计"""
 
+from datetime import datetime
+
 from pydantic import BaseModel
 
+from ..repo.impl.dashboard import compute_since
 from ..repo.interfaces import (
     ClaimLineRepo,
     ClaimRepo,
@@ -40,6 +43,7 @@ def get_dashboard_summary(
     claim_repo: ClaimRepo,
     submission_repo: SubmissionRepo,
     dashboard_repo: DashboardRepo,
+    period: str | None = None,
 ) -> DashboardSummary:
     """获取管理看板核心指标卡片。"""
     total = claim_repo.count_total()

@@ -56,6 +56,7 @@ class ClaimModel(Base):
     decision_summary: Mapped[str] = mapped_column(String, nullable=False)
     payment_status: Mapped[str] = mapped_column(String, nullable=False)
     appeal_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     applicant = relationship("ApplicantModel", lazy="joined")
 
